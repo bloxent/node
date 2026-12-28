@@ -245,6 +245,19 @@ $place = ['password' => $long, 'store' => ['kind' => 'sftp', 'folder' => '/srv/b
                                            'login' => ['host' => '…', 'port' => 22, 'user' => '…', 'key' => '…', 'host_key' => 'SHA256:…']]];
 ```
 
+Google Drive and OneDrive (from 1.5.0; ask `whyNot('backup_clouds')` first, an older program answers `old` and one without rclone `not_there`):
+
+```php
+$signIn = ['client' => $id, 'secret' => $secret, 'access' => $token, 'refresh' => $refresh, 'until' => '2026-12-26T12:00:00Z'];
+$place = ['password' => $long, 'store' => ['kind' => 'drive', 'folder' => 'Backups/node-1', 'sign_in' => $signIn]];
+$place = ['password' => $long, 'store' => ['kind' => 'onedrive', 'folder' => 'Backups/node-1', 'sign_in' => $signIn,
+                                   // the drive, and for a personal account the id of the app's own folder (Files.ReadWrite.AppFolder)
+                                   'tenant' => 'consumers', 'drive' => $driveId, 'root' => $folderId]];
+```
+
+Signing in and keeping the tokens is your extension's work. Give one that lasts for a while; when a job takes longer, the program gets the next one with `refresh` for itself.
+Codes: `store_signed_out` and `store_client` (do not try again before somebody did something), `store_full`, `store_limits` (later again), `store_rights`, `store_off` (the Drive API is not switched on), `no_rclone`.
+
 Servers may share a place: equal files are stored once. Every call only sees the backups of its own server, unless you name another one with `$from` (its uuid).
 **Then you have to check that the person may see that server's files, too.** `backups`, `backupFiles`, `compareBackups`, `forget` and `check` also work when the
 server is no longer on the node.

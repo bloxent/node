@@ -26,7 +26,7 @@ return [
     'update_title' => '更新 :name',
     'command_about' => '在运行 Wings 的机器上执行此命令。',
     'with_restic' => '备份',
-    'with_restic_about' => '同时从 github.com 获取 restic 并校验。',
+    'with_restic_about' => '同时从 github.com 获取 restic 和 rclone 并校验。',
     'with_caddy' => '带证书的域名',
     'with_caddy_about' => '同时从 github.com 获取 Caddy 并校验。需要端口 80 和 443。',
     'plain' => '你的面板没有 https。面板和机器之间的人可能在途中篡改程序。',

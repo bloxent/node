@@ -5,16 +5,17 @@ The program holds the same text: `byteprint-node licences`.
 
 ## Programs beside it
 
-They are not part of this extension. The installer fetches the first two from their makers only when the owner ticks them, and does not install a file with another sum.
+They are not part of this extension. The installer fetches the first three from their makers only when the owner ticks them, and does not install a file with another sum.
 
 | program | licence | from | checked by |
 |---|---|---|---|
 | restic 0.18.1 | BSD-2-Clause | <https://github.com/restic/restic/releases/tag/v0.18.1> | SHA-256 x86_64 `680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d`, arm64 `87f53fddde38764095e9c058a3b31834052c37e5826d2acf34e18923c006bd45` |
+| rclone 1.76.1 | MIT | <https://github.com/rclone/rclone/releases/tag/v1.76.1> | SHA-256 x86_64 `76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31`, arm64 `3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698` |
 | Caddy 2.11.7 | Apache-2.0 | <https://github.com/caddyserver/caddy/releases/tag/v2.11.7> | SHA-512 x86_64 `a7a433a1b133efc3c8d10eb0b99d52a24b5ef5c322dc77f5282182b1c0402139ab83f3a99f0c52409df77d20123fb0b523edad8a66d8f5e49136197bf61ef0e7`, arm64 `3db36ba90c7a6e8dda40ee3dd71fa08844c76b5fb08f61b31e5e78d2ed38e71c51dc7baed875e50d1ca1279196e84302967237386ae87c91ae9f2aaceada682e` |
 | ClamAV | GPL-2.0 | not fetched and not shipped | nothing to check: if the owner has installed it, the program talks to it over its socket |
 | git | GPL-2.0 | not fetched by the installer and not shipped | nothing to check: if it is on the machine, the program starts it as a program of its own |
 
-`daemon/Dockerfile` is a recipe: whoever builds the image takes restic from `restic/restic:0.18.1`, and git from Alpine. Whoever passes such an image on passes these programs on, too, with the
+`daemon/Dockerfile` is a recipe: whoever builds the image takes restic from `restic/restic:0.18.1`, rclone from `rclone/rclone:1.76.1`, and git from Alpine. Whoever passes such an image on passes these programs on, too, with the
 duties of their licences.
 
 ## In the browser
@@ -431,6 +432,7 @@ For all of these, each with its own line of copyright:
 - rustc-demangle-0.1.25 (in Rust's library): Copyright (c) 2014 Alex Crichton
 - Rust's standard library: Copyright (c) The Rust Project Contributors
 - Zig's runtime (arm64 only): Copyright (c) Zig contributors
+- rclone (fetched by the installer): Copyright (C) 2012 by Nick Craig-Wood http://www.craig-wood.com/nick/
 - lucide-react (the page in the browser): Copyright (c) 2026 Lucide Icons and Contributors; copyright notice and this permission notice appear in all copies.; Copyright (c) 2013-present Cole Bemis
 - tailwindcss (the page in the browser): Copyright (c) Tailwind Labs, Inc.
 

@@ -26,7 +26,7 @@ return [
     'update_title' => 'Обновление :name',
     'command_about' => 'Выполните эту команду на машине, где работает Wings.',
     'with_restic' => 'Резервные копии',
-    'with_restic_about' => 'Дополнительно загружает restic с github.com и проверяет его.',
+    'with_restic_about' => 'Дополнительно загружает restic и rclone с github.com и проверяет их.',
     'with_caddy' => 'Имена с сертификатами',
     'with_caddy_about' => 'Дополнительно загружает Caddy с github.com и проверяет его. Нужны порты 80 и 443.',
     'plain' => 'У вашей панели нет https. Кто-то между панелью и машиной может подменить программу в пути.',

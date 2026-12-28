@@ -9,8 +9,8 @@ root. The page **Node** in the admin area shows the command that installs it. Th
 2. It pairs, before anything else takes time: the program makes a key of its own and sends the panel its fingerprint; the panel makes a pair of signing
    keys and sends the public half. The code in the command works once, for 15 minutes, and a new one ends the one before. It goes to the program through a
    pipe and never stands in the list of programs, which everybody on the machine can read. It is still in the history of your shell, where it is worth nothing afterwards.
-3. With *Backups* and *Names with certificates* it also fetches [restic](https://github.com/restic/restic) and
-   [Caddy](https://github.com/caddyserver/caddy) from GitHub, in fixed versions with the sums their makers publish.
+3. With *Backups* and *Names with certificates* it also fetches [restic](https://github.com/restic/restic) with
+   [rclone](https://github.com/rclone/rclone) (for Google Drive and OneDrive) and [Caddy](https://github.com/caddyserver/caddy) from GitHub, in fixed versions with the sums their makers publish.
 4. It writes `/etc/systemd/system/byteprint-node.service` (and `byteprint-proxy.service` with Caddy) and starts it.
 
 Read it before you run it: `curl -fsSL https://panel.example.com/extensions/node/install.sh | less`. An update waits for backups and other jobs that run, one hour at most, and changes the files only then. Meanwhile new jobs are told to try again (`updating`). By hand:

@@ -80,6 +80,7 @@ fn main() -> ExitCode {
         Some("update") => update::update(arguments),
         Some("user") => pair::user(arguments),
         Some("sftp-pipe") => tokio::runtime::Runtime::new().map_err(Into::into).and_then(|runtime| runtime.block_on(backup::pipe())),
+        Some("unpack") => zips::unpack(arguments),
         Some("box") => sandbox::enter(arguments),
         Some("licences" | "licenses") => {
             // Whoever reads this through `head` ends it early; that is no failure.

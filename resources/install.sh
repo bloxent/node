@@ -76,7 +76,7 @@ remove() {
   # Only when nothing is in them.
   [ -z "$backups" ] || rmdir "$backups" 2>/dev/null || true
   [ -z "$state" ] || rmdir "$state" 2>/dev/null || true
-  say 'Removed: the program, its services and settings, restic and Caddy beside it, all keys and certificates.'
+  say 'Removed: the program, its services and settings, restic, rclone and Caddy beside it, all keys and certificates.'
   [ ! -d "$backups" ] || say "Still there: the backups in $backups. Delete that folder yourself if nobody needs them."
   say 'The panel forgets this machine with "Disconnect" on the page Node.'
 }
@@ -145,8 +145,8 @@ main() {
   [ -r "$wings" ] || stop "$wings is not there. Is Wings installed on this machine? Another place: --wings <file>."
 
   case "$(uname -m)" in
-    x86_64|amd64) kind=x86_64 sum=@SUM_x86_64@ restic_kind=amd64 restic_sum=680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d caddy_sum=a7a433a1b133efc3c8d10eb0b99d52a24b5ef5c322dc77f5282182b1c0402139ab83f3a99f0c52409df77d20123fb0b523edad8a66d8f5e49136197bf61ef0e7 ;;
-    aarch64|arm64) kind=aarch64 sum=@SUM_aarch64@ restic_kind=arm64 restic_sum=87f53fddde38764095e9c058a3b31834052c37e5826d2acf34e18923c006bd45 caddy_sum=3db36ba90c7a6e8dda40ee3dd71fa08844c76b5fb08f61b31e5e78d2ed38e71c51dc7baed875e50d1ca1279196e84302967237386ae87c91ae9f2aaceada682e ;;
+    x86_64|amd64) kind=x86_64 sum=@SUM_x86_64@ restic_kind=amd64 restic_sum=680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d rclone_sum=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31 caddy_sum=a7a433a1b133efc3c8d10eb0b99d52a24b5ef5c322dc77f5282182b1c0402139ab83f3a99f0c52409df77d20123fb0b523edad8a66d8f5e49136197bf61ef0e7 ;;
+    aarch64|arm64) kind=aarch64 sum=@SUM_aarch64@ restic_kind=arm64 restic_sum=87f53fddde38764095e9c058a3b31834052c37e5826d2acf34e18923c006bd45 rclone_sum=3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698 caddy_sum=3db36ba90c7a6e8dda40ee3dd71fa08844c76b5fb08f61b31e5e78d2ed38e71c51dc7baed875e50d1ca1279196e84302967237386ae87c91ae9f2aaceada682e ;;
     *) stop "There is no program for $(uname -m), only for x86_64 and arm64. Nothing was installed; this node goes on without it." ;;
   esac
   [ "$sum" != none ] || stop "The panel has no program for $kind. Install the extension Node on the panel again, then run this command again."
@@ -184,7 +184,11 @@ main() {
   fi
   case ",$with," in *,restic,*)
     get "https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_$restic_kind.bz2" restic.bz2 "$restic_sum"
-    bunzip2 "$work/restic.bz2"; ready restic ;;
+    bunzip2 "$work/restic.bz2"; ready restic
+    # restic reaches Google Drive and OneDrive through it.
+    get "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-$restic_kind.zip" rclone.zip "$rclone_sum"
+    "$here/.byteprint-node" unpack "$work/rclone.zip" "rclone-v1.76.1-linux-$restic_kind/rclone" "$work/rclone" || stop 'rclone could not be unpacked; the line above says why. The program that ran here before goes on.'
+    ready rclone ;;
   esac
   case ",$with," in *,caddy,*)
     get "https://github.com/caddyserver/caddy/releases/download/v2.11.7/caddy_2.11.7_linux_$restic_kind.tar.gz" caddy.tar.gz "$caddy_sum"
@@ -212,7 +216,7 @@ main() {
     systemctl stop byteprint-node.service
   fi
   # A program that runs cannot be written over, but it can be replaced.
-  for name in byteprint-node restic caddy; do
+  for name in byteprint-node restic rclone caddy; do
     [ ! -f "$here/.$name" ] || mv -f "$here/.$name" "$here/$name"
   done
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+Update the program on the machines with the command on the page Node, with *Backups* ticked, to use these; everything else goes on with the one that is there.
+
+- Backups to Google Drive and OneDrive. restic reaches them through [rclone](https://rclone.org), which the installer now fetches together with restic, in a fixed version with its sum. It runs in the same box, and only through the program, which checks every address
+- The sign-in goes to it in the environment, never in a file or a command line, and is taken out of everything that is said or written down
+- A sign-in that is over, a full drive, too many questions, a missing right and an API that is off have codes of their own and end the work at once, instead of being tried for a quarter of an hour
+- `backup_clouds` tells whether a node can do it
+- Google Drive and OneDrive were not tried with real accounts yet, only with stand-ins made after the documentation of Google and Microsoft
+
 ## 1.4.1
 
 - Fetching many files over SFTP comes to its end: every file is closed again on the other machine. Before, one that allows 1024 open files (most do) let go of the connection after about a thousand files, and an import of more than five thousand gave up. The program on the node has to be updated for this, with the command on the page Node

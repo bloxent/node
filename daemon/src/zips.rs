@@ -2,6 +2,8 @@
 //! anything: that is looked at first, and what goes on being read has an end.
 use crate::problem::{Problem, Result, problem};
 use std::{
+    ffi::OsString,
+    fs::File,
     io::{Error, Read, Result as Io, Seek, SeekFrom},
     sync::{
         Arc,
@@ -16,6 +18,7 @@ use zip::{
 
 /// The end of a zip file and the longest comment behind it.
 const TAIL: u64 = 22 + 20 + 65536;
+const MOST_UNPACKED: u64 = 300 << 20;
 
 /// Counts what is read until the list of files is there.
 pub struct Counted<R> {
@@ -58,6 +61,21 @@ pub fn open<R: Read + Seek>(mut from: R, files: u64, bytes: u64) -> Result<ZipAr
     Ok(archive)
 }
 
+/// `unpack <zip> <name in it> <file>`: one file out of an archive, for the installer. Not every machine has `unzip`.
+pub fn unpack(mut arguments: impl Iterator<Item = OsString>) -> Result<()> {
+    let (Some(zip), Some(name), Some(to), None) = (arguments.next(), arguments.next(), arguments.next(), arguments.next()) else {
+        return Err(problem("question", "unpack <zip> <name in it> <file>"));
+    };
+    let mut archive = open(File::open(zip)?, 1000, 1 << 20)?;
+    let mut inside = archive.by_name(&name.to_string_lossy()).map_err(failed)?;
+    let mut to = File::create_new(to)?;
+    if std::io::copy(&mut Read::by_ref(&mut inside).take(MOST_UNPACKED + 1), &mut to)? > MOST_UNPACKED {
+        return Err(problem("too_big", "This file is bigger than any program."));
+    }
+    to.sync_all()?;
+    Ok(())
+}
+
 /// How many files does it say it has? Room for so many is made before the first one is read.
 fn check_end(from: &mut (impl Read + Seek), files: u64) -> Result<ArchiveOffset> {
     let size = from.seek(SeekFrom::End(0))?;
@@ -91,7 +109,10 @@ fn check_end(from: &mut (impl Read + Seek), files: u64) -> Result<ArchiveOffset>
 
 #[cfg(test)]
 pub mod tests {
-    use std::io::{Cursor, Write};
+    use std::{
+        ffi::OsString,
+        io::{Cursor, Write},
+    };
 
     /// An archive with empty files of these names.
     pub fn named(names: impl Iterator<Item = String>) -> Vec<u8> {
@@ -101,6 +122,20 @@ pub mod tests {
             zip.write_all(b"x").unwrap();
         }
         zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn one_file_out_of_it() {
+        let folder = std::env::temp_dir().join(format!("unpack-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.zip"), named(["x/rclone".to_owned(), "y".to_owned()].into_iter())).unwrap();
+        let unpack = |name: &str, to: &str| super::unpack([folder.join("a.zip").into_os_string(), name.into(), folder.join(to).into_os_string()].into_iter());
+        assert!(unpack("x/rclone", "out").is_ok());
+        assert_eq!(std::fs::read(folder.join("out")).unwrap(), b"x");
+        assert!(unpack("x/rclone", "out").is_err(), "nothing is written over");
+        assert!(unpack("rclone", "other").is_err());
+        assert!(super::unpack([OsString::from("a")].into_iter()).is_err());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

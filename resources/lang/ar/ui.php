@@ -26,7 +26,7 @@ return [
     'update_title' => 'تحديث :name',
     'command_about' => 'شغّل هذا الأمر على الجهاز الذي يعمل عليه Wings.',
     'with_restic' => 'النسخ الاحتياطي',
-    'with_restic_about' => 'يجلب أيضًا restic من github.com ويتحقق منه.',
+    'with_restic_about' => 'يجلب أيضًا restic وrclone من github.com ويتحقق منهما.',
     'with_caddy' => 'نطاقات مع شهادات',
     'with_caddy_about' => 'يجلب أيضًا Caddy من github.com ويتحقق منه. يحتاج إلى المنفذين 80 و443.',
     'plain' => 'لوحتك لا تستخدم https. قد يغيّر شخص بين اللوحة والجهاز البرنامج في الطريق.',

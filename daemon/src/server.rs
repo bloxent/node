@@ -143,6 +143,7 @@ impl Node {
         can["scan_prove"] = json!(on("scan"));
         can["backup_exact"] = can["backup"].clone();
         can["backup_try"] = can["backup"].clone();
+        can["backup_clouds"] = json!(can["backup"] == true && backup::rclone().is_some());
         json!({
             "version": env!("CARGO_PKG_VERSION"),
             "api": 1,

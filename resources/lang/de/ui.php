@@ -26,7 +26,7 @@ return [
     'update_title' => ':name aktualisieren',
     'command_about' => 'Führe diesen Befehl auf der Maschine aus, auf der Wings läuft.',
     'with_restic' => 'Backups',
-    'with_restic_about' => 'Holt auch restic von github.com und prüft es.',
+    'with_restic_about' => 'Holt auch restic und rclone von github.com und prüft sie.',
     'with_caddy' => 'Namen mit Zertifikaten',
     'with_caddy_about' => 'Holt auch Caddy von github.com und prüft es. Braucht die Ports 80 und 443.',
     'plain' => 'Dein Panel hat kein https. Jemand zwischen Panel und Maschine könnte das Programm unterwegs verändern.',

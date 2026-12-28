@@ -1,5 +1,5 @@
-//! Backups with restic: encrypted, only what changed, to a folder of the machine, S3 or SFTP. Several servers may share one
-//! place; every backup carries the id of its server, and a server only ever gets at its own.
+//! Backups with restic: encrypted, only what changed, to a folder of the machine, S3, SFTP, Google Drive or OneDrive.
+//! Several servers may share one place; every backup carries the id of its server, and a server only ever gets at its own.
 //!
 //! restic runs in a box: the files of the one server, the place for the backups, and the way out through the gateway.
 use crate::{
@@ -18,6 +18,7 @@ use hyper::Uri;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     io::Write as _,
     path::{Path, PathBuf},
@@ -43,6 +44,31 @@ enum Store {
         in_path: bool,
     },
     Sftp { login: Login, folder: String },
+    /// Google Drive. The sign-in only reaches what it made itself.
+    Drive { sign_in: SignIn, folder: String },
+    /// OneDrive of Microsoft, of a person or an organisation.
+    OneDrive {
+        sign_in: SignIn,
+        folder: String,
+        /// Who may sign in there: `consumers`, or the id of an organisation.
+        tenant: String,
+        drive: String,
+        /// The folder of the app, when the sign-in reaches nothing else. Without it everything starts at the top.
+        #[serde(default)]
+        root: String,
+    },
+}
+
+/// A client the owner of the panel made, and what it was given for one account. The panel keeps it fresh.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignIn {
+    client: String,
+    secret: String,
+    access: String,
+    refresh: String,
+    /// When `access` ends, such as 2026-12-26T12:00:00Z. Work that takes longer gets the next one with `refresh`.
+    until: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -237,6 +263,12 @@ pub fn program() -> Option<PathBuf> {
     [beside, "/usr/local/bin/restic".into(), "/usr/bin/restic".into()].into_iter().find(|path| path.is_file())
 }
 
+/// restic reaches Google Drive and OneDrive through it.
+pub fn rclone() -> Option<PathBuf> {
+    let beside = std::env::current_exe().ok()?.with_file_name("rclone");
+    [beside, "/usr/local/bin/rclone".into(), "/usr/bin/rclone".into()].into_iter().find(|path| path.is_file())
+}
+
 /// What restic needs for one server.
 pub struct Restic {
     pub tools: Tools,
@@ -272,8 +304,37 @@ impl Place {
                 login.key.as_deref().map(crate::fetch::sftp::read_key).transpose()?;
                 if folder.is_empty() || !text(folder) { Err(problem("path", "Name the folder for the backups on the other machine.")) } else { Ok(()) }
             }
+            Store::Drive { sign_in, folder } => sign_in.check().and_then(|()| in_cloud(folder)),
+            Store::OneDrive { sign_in, folder, tenant, drive, root } => {
+                let word = |word: &str| word.len() <= 200 && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.!".contains(&b));
+                if tenant.is_empty() || drive.is_empty() || ![tenant, drive, root].iter().all(|one| word(one)) {
+                    return Err(problem("question", "This is no drive of OneDrive."));
+                }
+                sign_in.check().and_then(|()| in_cloud(folder))
+            }
         }
     }
+}
+
+impl SignIn {
+    fn check(&self) -> Result<()> {
+        let word = |word: &String| (1..=20_000).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_graphic());
+        if ![&self.client, &self.secret, &self.access, &self.refresh].into_iter().all(word) || nanoseconds(&self.until).is_none() {
+            return Err(problem("question", "The sign-in of this place is not whole."));
+        }
+        Ok(())
+    }
+
+    /// As rclone wants it.
+    fn token(&self) -> String {
+        json!({ "access_token": self.access, "token_type": "Bearer", "refresh_token": self.refresh, "expiry": self.until }).to_string()
+    }
+}
+
+/// A folder there, by its names from the top.
+fn in_cloud(folder: &str) -> Result<()> {
+    let name = |name: &str| !name.is_empty() && name.trim() == name && !name.starts_with('.') && !name.contains(|c: char| c.is_control() || "\\:*?\"<>|".contains(c));
+    if folder.len() <= 400 && folder.split('/').all(name) { Ok(()) } else { Err(problem("path", "This cannot be the name of a folder there.")) }
 }
 
 fn is_id(id: &str) -> Result<&str> {
@@ -426,6 +487,65 @@ struct Running<'a> {
     job: Arc<Job>,
     /// When the caller stops waiting, for all steps of a question together.
     until: Instant,
+    /// What rclone said so far.
+    heard: RefCell<Heard>,
+    /// Is the folder there? Only asked for the folder of an app at OneDrive, see `is_there`.
+    there: Cell<Option<bool>>,
+}
+
+/// What restic does not know: its rclone tells it nothing but "500", and it would try again for a quarter of an hour.
+#[derive(Default)]
+struct Heard {
+    refused: u32,
+    slower: bool,
+    last: Option<String>,
+}
+
+/// restic writes this in front of every line of rclone.
+const RCLONE: &str = "rclone: ";
+/// The name of the place in rclone's settings.
+const THERE: &str = "THERE";
+/// So often in one go the sign-in may be refused; right after it ran out that can happen once or twice.
+const REFUSED: u32 = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said {
+    /// No second try will change this. The code says why.
+    Ends(&'static str),
+    Refused,
+    Slower,
+    Trouble,
+    Nothing,
+}
+
+/// The words of Google and Microsoft in a line of rclone.
+fn said(line: &str) -> Said {
+    let line = line.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| line.contains(word));
+    if has(&["invalid_grant", "interaction_required", "consent_required", "login_required", "token expired and there's no refresh token"]) {
+        Said::Ends("store_signed_out")
+    } else if has(&["invalid_client", "unauthorized_client", "deleted_client"]) {
+        Said::Ends("store_client")
+    } else if has(&["background token refresher failed"]) {
+        // The token was renewed. Only what rclone asks for along with it, the top of the drive, is not open to a sign-in for the app's own folder.
+        Said::Nothing
+    } else if has(&["storagequotaexceeded", ", quotaexceeded", "quotalimitreached", "insufficientstorage", "insufficient storage", "error 507"]) {
+        Said::Ends("store_full")
+    } else if has(&["accessnotconfigured", "service_disabled"]) {
+        Said::Ends("store_off")
+    } else if has(&["dailylimitexceeded", "received upload limit error"]) {
+        Said::Ends("store_limits")
+    } else if has(&["insufficientpermissions", "insufficient authentication scopes", "insufficientfilepermissions", "accessdenied"]) {
+        Said::Ends("store_rights")
+    } else if has(&["ratelimitexceeded", "too many requests", "toomanyrequests", "activitylimitreached", "throttledrequest", "error 429"]) {
+        Said::Slower
+    } else if has(&["error 401", "invalidauthenticationtoken", "unauthenticated"]) {
+        Said::Refused
+    } else if has(&["error : ", "critical: ", "request error: "]) {
+        Said::Trouble
+    } else {
+        Said::Nothing
+    }
 }
 
 impl Restic {
@@ -439,7 +559,7 @@ impl Restic {
             Store::Local { .. } => None,
             _ => Some(self.tools.handle.block_on(Gateway::open(self.tools.outside.clone()))?),
         };
-        Ok(Running { restic: self, temporary: Temporary::new(&self.tools)?, place, gateway, host, job: job.clone(), until: Instant::now() + Duration::from_secs(50) })
+        Ok(Running { restic: self, temporary: Temporary::new(&self.tools)?, place, gateway, host, job: job.clone(), until: Instant::now() + Duration::from_secs(50), heard: RefCell::default(), there: Cell::new(None) })
     }
 
     pub fn list(&self, job: &Arc<Job>, question: &List) -> Result<Value> {
@@ -499,7 +619,7 @@ impl Restic {
         let hidden = patterns(&question.hidden)?;
         let (mut changes, mut added, mut removed, mut changed) = (Few::new(2000), 0u64, 0u64, 0u64);
         let mut command = at.command(&["diff", "--json", "--no-lock", first, second], See::Nothing)?;
-        let end = child::run(&mut command, Some(job), Some(at.left()), &mut |line| {
+        let end = at.run(&mut command, Some(at.left()), child::LONGEST_LINE, &mut |line| {
             let Some(Line::Out(line)) = line else { return Ok(()) };
             let Ok(change) = serde_json::from_str::<Value>(line) else { return Ok(()) };
             let (Some(path), Some(how)) = (change["path"].as_str(), change["modifier"].as_str()) else { return Ok(()) };
@@ -532,7 +652,7 @@ impl Restic {
         let at = self.at(job, &question.place, question.from.as_ref())?;
         job.step("preparing");
         at.own(&[is_id(&question.id)?])?;
-        let kind = at.look_through(job, &question.id, &[path.as_str()], &question.hidden)?;
+        let kind = at.look_through(&question.id, &[path.as_str()], &question.hidden)?;
         let (folder, name) = to.rsplit_once('/').unwrap_or(("", &to));
         volume.make_folder(folder)?;
         let part = join(folder, &format!(".{}.byteprint-pack", crate::jobs::random_id()));
@@ -567,7 +687,7 @@ impl Restic {
         let hidden = patterns(&question.hidden)?;
         let mut items = Few::new(5000);
         let mut command = at.command(&["ls", "--json", "--no-lock", &question.id, &folder], See::Nothing)?;
-        let end = child::run(&mut command, Some(job), Some(at.left()), &mut |line| {
+        let end = at.run(&mut command, Some(at.left()), child::LONGEST_LINE, &mut |line| {
             let Some(Line::Out(line)) = line else { return Ok(()) };
             let Ok(node) = serde_json::from_str::<Value>(line) else { return Ok(()) };
             let (Some(path), Some(kind)) = (node["path"].as_str(), node["type"].as_str()) else { return Ok(()) };
@@ -672,7 +792,7 @@ impl Restic {
         if !to.is_empty() || question.from.is_some() {
             // In another folder a hidden file might no longer be hidden, and those of another server are nobody's business.
             let all: Vec<&str> = if paths.is_empty() { vec![""] } else { paths.iter().map(String::as_str).collect() };
-            at.look_through(job, &question.id, &all, &question.hidden)?;
+            at.look_through(&question.id, &all, &question.hidden)?;
         }
         if let Some(guard) = &question.guard {
             job.step("comparing");
@@ -837,10 +957,10 @@ impl Restic {
     fn guard(&self, job: &Arc<Job>, question: &Restore, guard: &Guard, at: &Running<'_>, paths: &[String], to: &str, volume: &Volume) -> Result<()> {
         let below = |path: &str, top: &str| path == top || path.strip_prefix(top).is_some_and(|rest| rest.starts_with('/'));
         let inside = |path: &str| paths.is_empty() || paths.iter().any(|one| below(path, one) || below(one, path));
-        let coming = at.prints(job, &question.id, &inside)?;
+        let coming = at.prints(&question.id, &inside)?;
         let safe = self.at(job, &guard.place, None)?;
         safe.own(&[is_id(&guard.id)?])?;
-        let held = safe.prints(job, &guard.id, &|_| true)?;
+        let held = safe.prints(&guard.id, &|_| true)?;
         let hidden = patterns(&question.hidden)?;
 
         let (mut files, mut secret) = (Few::new(500), 0u64);
@@ -1078,6 +1198,11 @@ impl Running<'_> {
 
         let mut more: Vec<(&str, String)> = Vec::new();
         let mut options = Vec::new();
+        if matches!(self.place.store, Store::Drive { .. } | Store::OneDrive { .. }) {
+            let rclone = rclone().ok_or_else(no_rclone)?;
+            options.extend(["-o".to_owned(), format!("rclone.program='{}'", rclone.display()), "-o".to_owned(), "rclone.args=serve restic --stdio".to_owned()]);
+            limits.run.push(rclone);
+        }
         let place = match &self.place.store {
             Store::Local { name } => {
                 let folder = restic.backups.join(name);
@@ -1103,10 +1228,8 @@ impl Running<'_> {
                 options.extend(["-o".to_owned(), format!("sftp.command='{}' sftp-pipe", own.display())]);
                 format!("sftp:there:{folder}")
             }
+            Store::Drive { folder, .. } | Store::OneDrive { folder, .. } => format!("rclone:{THERE}:{folder}"),
         };
-        if let Some(gateway) = &self.gateway {
-            more.extend([("HTTPS_PROXY", gateway.address()), ("HTTP_PROXY", gateway.address())]);
-        }
         let mut command = limits.command(&program)?;
         if see == See::Write {
             command.arg("--no-cache");
@@ -1116,7 +1239,7 @@ impl Running<'_> {
                 command.args(["--retry-lock", "10m"]);
             }
         }
-        command.args(options).args(arguments).envs(more);
+        command.args(options).args(arguments).envs(self.settings()).envs(more);
         command.env("RESTIC_REPOSITORY", place).env("RESTIC_PASSWORD", &self.place.password).env("RESTIC_CACHE_DIR", cache).env("RESTIC_PROGRESS_FPS", "1");
         command.env("HOME", &temporary).env("TMPDIR", &temporary).env("GOMAXPROCS", "2").env("GOGC", "50");
         command.current_dir(if see == See::Read { &restic.files } else { &temporary });
@@ -1126,7 +1249,7 @@ impl Running<'_> {
     /// Runs with progress. `each` gets every message, `watch` is called every other second.
     fn follow(&self, job: &Job, mut command: Command, each: &mut dyn FnMut(&Value), watch: &mut dyn FnMut() -> Result<()>) -> Result<End> {
         let mut looked = Instant::now();
-        let end = child::run(&mut command, Some(job), None, &mut |line| {
+        let end = self.run(&mut command, None, child::LONGEST_LINE, &mut |line| {
             if let Some(Line::Out(line) | Line::Complaint(line)) = line && let Ok(message) = serde_json::from_str::<Value>(line) {
                 if message["message_type"] == "status" {
                     let number = |names: [&str; 2]| names.iter().find_map(|name| message[*name].as_u64()).unwrap_or(0);
@@ -1159,11 +1282,118 @@ impl Running<'_> {
         self.until.saturating_duration_since(Instant::now())
     }
 
+    fn longest(&self) -> Duration {
+        if self.job.is_question() { self.left() } else { Duration::from_secs(300) }
+    }
+
+    /// Runs restic or rclone and listens to what rclone says in between.
+    fn run(&self, command: &mut Command, longest: Option<Duration>, line: usize, each: &mut dyn FnMut(Option<&Line>) -> Result<()>) -> Result<End> {
+        child::run_with(command, Some(&self.job), longest, line, &mut |one| match one {
+            Some(Line::Complaint(text)) if text.starts_with(RCLONE) => {
+                self.hear(text)?;
+                each(None)
+            }
+            _ => each(one),
+        })
+    }
+
+    fn hear(&self, line: &str) -> Result<()> {
+        let said = said(line);
+        if said == Said::Nothing {
+            return Ok(());
+        }
+        let mut heard = self.heard.borrow_mut();
+        // Behind the time and the name of the file.
+        let words = ["error: ", "ERROR : ", "CRITICAL: ", "DEBUG : "].iter().find_map(|mark| line.split_once(mark)).map_or(line, |(_, words)| words);
+        let words = self.clean(words);
+        match said {
+            Said::Ends(code) => return Err(ended(code, words)),
+            Said::Refused => {
+                heard.refused += 1;
+                if heard.refused >= REFUSED {
+                    return Err(ended("store_signed_out", words));
+                }
+            }
+            Said::Slower => heard.slower = true,
+            Said::Trouble | Said::Nothing => {}
+        }
+        heard.last = Some(words);
+        Ok(())
+    }
+
+    /// The sign-in of an app at OneDrive sees its own folder only. A folder in it that is not there yet makes rclone look at the top
+    /// of the drive, where it is refused, and restic would take that for a storage that does not work. So this is asked before.
+    fn is_there(&self) -> Result<bool> {
+        let folder = match &self.place.store {
+            Store::OneDrive { root, folder, .. } if !root.is_empty() => folder,
+            _ => return Ok(true),
+        };
+        if let Some(there) = self.there.get() {
+            return Ok(there);
+        }
+        let end = self.rclone(&["lsf", "--max-depth", "1", &format!("{THERE}:{folder}")])?;
+        let there = match end.code {
+            Some(0) => true,
+            // "directory not found"
+            Some(3) => false,
+            _ => return self.fine(&end, &[0]).map(|()| true),
+        };
+        self.there.set(Some(there));
+        Ok(there)
+    }
+
+    /// A word to rclone itself.
+    fn rclone(&self, arguments: &[&str]) -> Result<End> {
+        let program = rclone().ok_or_else(no_rclone)?;
+        let mut limits = Limits::basics();
+        limits.run.extend([program.clone(), std::env::current_exe()?]);
+        limits.write.push(self.temporary.0.clone());
+        limits.connect = Some(self.gateway.iter().map(|gateway| gateway.port).collect());
+        let mut command = limits.command(&program)?;
+        command.args(arguments).envs(self.settings()).env("HOME", &self.temporary.0).env("TMPDIR", &self.temporary.0).env("GOMAXPROCS", "2");
+        command.current_dir(&self.temporary.0);
+        child::run_with(&mut command, Some(&self.job), Some(self.longest()), child::LONGEST_LINE, &mut |line| {
+            self.may_go_on()?;
+            if let Some(Line::Complaint(line)) = line { self.hear(line) } else { Ok(()) }
+        })
+    }
+
+    /// The way out, and for rclone what it would otherwise read from a file. All of it secret, so it goes into the environment.
+    fn settings(&self) -> Vec<(String, String)> {
+        let mut all: Vec<(String, String)> = Vec::new();
+        if let Some(gateway) = &self.gateway {
+            all.extend(["HTTPS_PROXY", "HTTP_PROXY"].map(|name| (name.to_owned(), gateway.address())));
+        }
+        let (sign_in, more): (_, Vec<(&str, String)>) = match &self.place.store {
+            // `stop_on_upload_limit`: a full drive is said at once and not tried again and again.
+            Store::Drive { sign_in, .. } => (sign_in, vec![("TYPE", "drive".into()), ("SCOPE", "drive.file".into()), ("USE_TRASH", "false".into()), ("STOP_ON_UPLOAD_LIMIT", "true".into())]),
+            Store::OneDrive { sign_in, tenant, drive, root, .. } => {
+                let kind = if root.is_empty() { "business" } else { "personal" };
+                let mut more = vec![("TYPE", "onedrive".to_owned()), ("REGION", "global".into()), ("TENANT", tenant.clone()), ("DRIVE_ID", drive.clone()), ("DRIVE_TYPE", kind.into())];
+                // Together with its drive: only then does rclone ask for everything in it by this id.
+                if !root.is_empty() {
+                    more.push(("ROOT_FOLDER_ID", format!("{drive}#{root}")));
+                }
+                (sign_in, more)
+            }
+            _ => return all,
+        };
+        let own = [("CLIENT_ID", sign_in.client.clone()), ("CLIENT_SECRET", sign_in.secret.clone()), ("TOKEN", sign_in.token())];
+        all.extend(own.into_iter().chain(more).map(|(name, value)| (format!("RCLONE_CONFIG_{THERE}_{name}"), value)));
+        // No file of settings at all. Why something could not be read is only said at this level.
+        all.extend([("RCLONE_CONFIG", ""), ("RCLONE_LOG_LEVEL", "DEBUG"), ("RCLONE_CONTIMEOUT", "30s")].map(|(name, value)| (name.to_owned(), value.to_owned())));
+        all.push(("RCLONE_CACHE_DIR".to_owned(), self.temporary.0.to_string_lossy().into_owned()));
+        all
+    }
+
     /// A short question without progress. In a job it may take longer: a storage far away needs seconds for every word.
     fn ask(&self, arguments: &[&str], fine: &[i32]) -> Result<String> {
-        let longest = if self.job.is_question() { self.left() } else { Duration::from_secs(300) };
+        if !self.is_there()? {
+            return Err(problem("no_store", "There are no backups at this place yet."));
+        }
+        let longest = self.longest();
         let (mut out, mut reason) = (String::new(), None);
-        let end = child::run_with(&mut self.command(arguments, See::Nothing)?, Some(&self.job), Some(longest), MOST_ANSWER, &mut |line| {
+        let end = self.run(&mut self.command(arguments, See::Nothing)?, Some(longest), MOST_ANSWER, &mut |line| {
             self.may_go_on()?;
             if let Some(problem) = self.gateway.as_ref().and_then(|gateway| gateway.trouble(Duration::from_secs(10))) {
                 return Err(problem);
@@ -1185,7 +1415,7 @@ impl Running<'_> {
         });
         let end = end.map_err(|error| match reason {
             // It did answer, but never with what was asked for.
-            Some(why) if error.code == "too_slow" && !is_slow(&why) => self.store(&why),
+            Some(why) if error.code == "too_slow" && (!is_slow(&why) || self.heard.borrow().slower) => self.store(&why),
             _ => error,
         })?;
         self.fine(&end, fine)?;
@@ -1212,7 +1442,19 @@ impl Running<'_> {
 
     /// The place itself does not do it. If the keys are the reason, it says so.
     fn store(&self, why: &str) -> Problem {
-        let problem = problem("store", self.clean(why));
+        let heard = self.heard.borrow();
+        let problem = problem("store", heard.last.clone().unwrap_or_else(|| self.clean(why)));
+        if matches!(self.place.store, Store::Drive { .. } | Store::OneDrive { .. }) {
+            match said(&problem.text) {
+                Said::Ends(code) => return ended(code, problem.text),
+                // It ended with a token that is not accepted, although it was not out of date.
+                Said::Refused => return ended("store_signed_out", problem.text),
+                _ => {}
+            }
+        }
+        if heard.slower {
+            return problem.exactly("store_limits");
+        }
         if matches!(self.place.store, Store::S3 { .. }) && refuses_keys(why) { problem.exactly("store_keys") } else { problem }
     }
 
@@ -1222,6 +1464,9 @@ impl Running<'_> {
         let mut secrets = vec![self.place.password.clone()];
         if let Store::S3 { key, secret, .. } = &self.place.store {
             secrets.extend([key.clone(), secret.clone()]);
+        }
+        if let Store::Drive { sign_in, .. } | Store::OneDrive { sign_in, .. } = &self.place.store {
+            secrets.extend([sign_in.secret.clone(), sign_in.access.clone(), sign_in.refresh.clone()]);
         }
         secrets.extend(self.gateway.as_ref().map(|gateway| gateway.password().to_owned()));
         for secret in secrets.iter().filter(|secret| !secret.is_empty()) {
@@ -1233,10 +1478,27 @@ impl Running<'_> {
     /// Makes the place if nothing was ever saved there, and takes away locks that a crash left.
     fn prepare(&self) -> Result<bool> {
         match self.ask(&["cat", "config", "--json", "--no-lock"], &[0]) {
-            Err(problem) if problem.code == "no_store" => self.ask(&["init", "--json"], &[0]).map(|_| true),
+            Err(problem) if problem.code == "no_store" => self.make_folder().and_then(|()| self.ask(&["init", "--json"], &[0])).map(|_| true),
             Err(problem) => Err(problem),
             Ok(_) => self.unlock().map(|()| false),
         }
+    }
+
+    fn make_folder(&self) -> Result<()> {
+        let Store::OneDrive { folder, .. } = &self.place.store else { return Ok(()) };
+        if self.is_there()? {
+            return Ok(());
+        }
+        // Another node may make the folder above it at the same moment. Then it is there for the second try.
+        for again in [true, false] {
+            let end = self.rclone(&["mkdir", &format!("{THERE}:{folder}")])?;
+            if end.code == Some(0) || !again {
+                self.fine(&end, &[0])?;
+                break;
+            }
+        }
+        self.there.set(Some(true));
+        Ok(())
     }
 
     /// Only locks whose program is gone; others stay.
@@ -1251,9 +1513,9 @@ impl Running<'_> {
     }
 
     /// Kind, size and time of everything in a backup.
-    fn prints(&self, job: &Job, id: &str, wanted: &dyn Fn(&str) -> bool) -> Result<Prints> {
+    fn prints(&self, id: &str, wanted: &dyn Fn(&str) -> bool) -> Result<Prints> {
         let mut all = HashMap::new();
-        let end = child::run(&mut self.command(&["ls", "--json", "--no-lock", "--recursive", id, "/"], See::Nothing)?, Some(job), None, &mut |line| {
+        let end = self.run(&mut self.command(&["ls", "--json", "--no-lock", "--recursive", id, "/"], See::Nothing)?, None, child::LONGEST_LINE, &mut |line| {
             self.may_go_on()?;
             let Some(Line::Out(line)) = line else { return Ok(()) };
             let Ok(node) = serde_json::from_str::<Value>(line) else { return Ok(()) };
@@ -1273,7 +1535,7 @@ impl Running<'_> {
 
     /// Goes through these paths of a backup before they are put somewhere else: is each of them there, and nothing in them
     /// hidden by the egg? Says what the last one is.
-    fn look_through(&self, job: &Job, id: &str, paths: &[&str], hidden: &[String]) -> Result<&'static str> {
+    fn look_through(&self, id: &str, paths: &[&str], hidden: &[String]) -> Result<&'static str> {
         let hidden = patterns(hidden)?;
         let mut kind = "folder";
         for path in paths {
@@ -1284,7 +1546,7 @@ impl Running<'_> {
                 arguments.push("--recursive");
             }
             arguments.extend([id, whole.as_str()]);
-            let end = child::run(&mut self.command(&arguments, See::Nothing)?, Some(job), None, &mut |line| {
+            let end = self.run(&mut self.command(&arguments, See::Nothing)?, None, child::LONGEST_LINE, &mut |line| {
                 self.may_go_on()?;
                 let Some(Line::Out(line)) = line else { return Ok(()) };
                 let Ok(node) = serde_json::from_str::<Value>(line) else { return Ok(()) };
@@ -1369,6 +1631,15 @@ fn refuses_keys(why: &str) -> bool {
     ["signature we calculated does not match", "signaturedoesnotmatch", "access key id you provided does not exist", "invalidaccesskeyid", "access denied", "accessdenied"].iter().any(|words| why.contains(words))
 }
 
+/// A panel that is older than the finer code has words for the first one.
+fn ended(code: &str, words: String) -> Problem {
+    problem(if matches!(code, "store_signed_out" | "store_client") { "sign_in" } else { "store" }, words).exactly(code)
+}
+
+fn no_rclone() -> Problem {
+    problem("not_there", "rclone is not installed on the node.").exactly("no_rclone")
+}
+
 fn is_slow(why: &str) -> bool {
     // A storage that gives up on us in the middle of an answer is one that is too slow, too.
     ["timeout", "timed out", "deadline exceeded", "closed by foreign host", "connection reset", "EOF"].iter().any(|words| why.contains(words))
@@ -1382,7 +1653,7 @@ fn until(seconds: u64) -> Instant {
 fn last_words(complaint: &str) -> String {
     let read = |line: &str| serde_json::from_str::<Value>(line).ok().and_then(|line| line["message"].as_str().or_else(|| line["error"]["message"].as_str()).map(str::to_owned));
     let told = complaint.lines().rev().find_map(read).unwrap_or_else(|| complaint.to_owned());
-    let says = |line: &&str| !line.is_empty() && !line.starts_with("Is there a repository at") && !["s3:", "sftp:", "/"].iter().any(|place| line.starts_with(place));
+    let says = |line: &&str| !line.is_empty() && !line.starts_with("Is there a repository at") && !["s3:", "sftp:", "rclone:", "/"].iter().any(|place| line.starts_with(place));
     let mut lines = told.lines().map(str::trim).filter(says);
     let last = lines.clone().find(|line| line.starts_with("Fatal:")).or_else(|| lines.next_back());
     let last = last.map(|line| why_again(line).unwrap_or(line)).or_else(|| complaint.lines().rev().find_map(why_again));
@@ -1488,6 +1759,52 @@ mod tests {
         let fit = (0..10_000).filter(|_| patterns.add(&name)).count();
         assert!((4000..4200).contains(&fit) && patterns.lines.len() == fit, "{fit}");
         assert_eq!(size_of::<([u8; 16], Print)>(), 40);
+    }
+
+    #[test]
+    fn clouds() {
+        let sign_in = json!({ "client": "c", "secret": "s", "access": "a", "refresh": "r", "until": "2026-12-26T12:00:00Z" });
+        let place = |store: Value| serde_json::from_value::<Place>(json!({ "store": store, "password": "long enough" })).map_err(|e| e.to_string()).and_then(|place| place.check().map_err(|e| e.code.to_owned()));
+        let drive = |folder: &str| place(json!({ "kind": "drive", "sign_in": sign_in, "folder": folder }));
+        assert_eq!(drive("Byteprint backups/node-1"), Ok(()));
+        assert_eq!(drive("نسخ/node-1"), Ok(()));
+        for folder in ["", "/x", "x/", "a//b", "../x", "a/../b", "a:b", "a\\b", " a", "a\nb"] {
+            assert_eq!(drive(folder), Err("path".to_owned()), "{folder:?}");
+        }
+        let one = |tenant: &str, drive: &str, root: &str| place(json!({ "kind": "onedrive", "sign_in": sign_in, "folder": "b/node-1", "tenant": tenant, "drive": drive, "root": root }));
+        assert_eq!((one("consumers", "b!x-1", "ABC!s12"), one("0c2f-11", "ABC", "")), (Ok(()), Ok(())));
+        for (tenant, drive, root) in [("", "a", ""), ("a/b", "a", ""), ("consumers", "", "x"), ("consumers", "a#b", "x"), ("consumers", "a", "x#y"), ("consumers", "a", "x/y")] {
+            assert!(one(tenant, drive, root).is_err(), "{tenant} {drive} {root}");
+        }
+        for (what, wrong) in [("access", ""), ("refresh", "a b"), ("secret", "a\nb"), ("until", "soon")] {
+            let mut sign_in = sign_in.clone();
+            sign_in[what] = json!(wrong);
+            assert!(place(json!({ "kind": "drive", "sign_in": sign_in, "folder": "x" })).is_err(), "{what}");
+        }
+        assert!(place(json!({ "kind": "dropbox", "sign_in": sign_in, "folder": "x" })).is_err());
+    }
+
+    #[test]
+    fn words_of_rclone() {
+        for (line, meant) in [
+            ("ERROR : data/ab/abcd: Post request rcat error: googleapi: Error 403: The user's Drive storage quota has been exceeded., storageQuotaExceeded", Said::Ends("store_full")),
+            ("ERROR : x: Post request rcat error: quotaLimitReached: Insufficient Space Available", Said::Ends("store_full")),
+            ("CRITICAL: Failed to create file system for \"THERE:b\": couldn't find root directory ID: Get \"https://www.googleapis.com/x\": couldn't fetch token: invalid_grant: maybe token expired?", Said::Ends("store_signed_out")),
+            ("DEBUG : config: HEAD request error: couldn't fetch token: invalid_client: if you're using your own client id/secret", Said::Ends("store_client")),
+            ("DEBUG : pacer: low level retry 1/10 (error googleapi: Error 403: User Rate Limit Exceeded, userRateLimitExceeded)", Said::Slower),
+            ("DEBUG : pacer: low level retry 1/10 (error googleapi: Error 429: Rate Limit Exceeded, rateLimitExceeded)", Said::Slower),
+            ("DEBUG : pacer: low level retry 1/10 (error activityLimitReached: throttledRequest: The request has been throttled)", Said::Slower),
+            ("ERROR : Received upload limit error: googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded", Said::Ends("store_limits")),
+            ("DEBUG : config: HEAD request error: googleapi: Error 401: Invalid Credentials, authError", Said::Refused),
+            ("CRITICAL: googleapi: Error 403: Google Drive API has not been used in project 1 before or it is disabled., accessNotConfigured", Said::Ends("store_off")),
+            ("DEBUG : config: HEAD request error: accessDenied: Access denied", Said::Ends("store_rights")),
+            ("ERROR : OneDrive root 'b/node-1': Background token refresher failed: accessDenied: accessDenied", Said::Nothing),
+            ("ERROR : OneDrive root 'b/node-1': Background token refresher failed: couldn't fetch token: invalid_grant: revoked", Said::Ends("store_signed_out")),
+            ("ERROR : x: Post request rcat error: unexpected EOF", Said::Trouble),
+            ("DEBUG : rclone: Version \"v1.76.1\" starting with parameters", Said::Nothing),
+        ] {
+            assert_eq!(said(line), meant, "{line}");
+        }
     }
 
     #[test]

@@ -98,15 +98,16 @@ for (const file of readdirSync('daemon/licences/std')) add(`${file.replace(/\.tx
 add('Rust\'s standard library', read('daemon/licences/rust.txt'));
 add('musl', read('daemon/licences/musl.txt'));
 add('Zig\'s runtime (arm64 only)', read('daemon/licences/zig.txt'));
+add('rclone (fetched by the installer)', read('daemon/licences/rclone.txt'));
 for (const name of ['lucide-react', 'tailwindcss']) add(`${name} (the page in the browser)`, read(`../node_modules/${name}/LICENSE`));
 
 const version = (name) => JSON.parse(readFileSync(`../node_modules/${name}/package.json`, 'utf8')).version;
 const script = readFileSync('resources/install.sh', 'utf8');
 const pick = (pattern) => script.match(pattern)?.[1] ?? stop(`install.sh no longer holds ${pattern}`);
 const sums = (name) => [...script.matchAll(new RegExp(`${name}_sum=([0-9a-f]+)`, 'g'))].map((found) => found[1]);
-const [restic, caddy] = [pick(/restic_(\d+\.\d+\.\d+)_linux/), pick(/caddy_(\d+\.\d+\.\d+)_linux/)];
-const [resticSums, caddySums] = [sums('restic'), sums('caddy')];
-if (resticSums.length !== 2 || caddySums.length !== 2) stop('install.sh has other sums than before.');
+const [restic, rclone, caddy] = [pick(/restic_(\d+\.\d+\.\d+)_linux/), pick(/rclone-v(\d+\.\d+\.\d+)-linux-\$restic_kind\.zip/), pick(/caddy_(\d+\.\d+\.\d+)_linux/)];
+const [resticSums, rcloneSums, caddySums] = [sums('restic'), sums('rclone'), sums('caddy')];
+if (resticSums.length !== 2 || rcloneSums.length !== 2 || caddySums.length !== 2) stop('install.sh has other sums than before.');
 const box = (text) => `\`\`\`\`text\n${text}\n\`\`\`\``;
 
 writeFileSync('THIRD-PARTY.md', `# Work of others
@@ -116,16 +117,17 @@ The program holds the same text: \`byteprint-node licences\`.
 
 ## Programs beside it
 
-They are not part of this extension. The installer fetches the first two from their makers only when the owner ticks them, and does not install a file with another sum.
+They are not part of this extension. The installer fetches the first three from their makers only when the owner ticks them, and does not install a file with another sum.
 
 | program | licence | from | checked by |
 |---|---|---|---|
 | restic ${restic} | BSD-2-Clause | <https://github.com/restic/restic/releases/tag/v${restic}> | SHA-256 x86_64 \`${resticSums[0]}\`, arm64 \`${resticSums[1]}\` |
+| rclone ${rclone} | MIT | <https://github.com/rclone/rclone/releases/tag/v${rclone}> | SHA-256 x86_64 \`${rcloneSums[0]}\`, arm64 \`${rcloneSums[1]}\` |
 | Caddy ${caddy} | Apache-2.0 | <https://github.com/caddyserver/caddy/releases/tag/v${caddy}> | SHA-512 x86_64 \`${caddySums[0]}\`, arm64 \`${caddySums[1]}\` |
 | ClamAV | GPL-2.0 | not fetched and not shipped | nothing to check: if the owner has installed it, the program talks to it over its socket |
 | git | GPL-2.0 | not fetched by the installer and not shipped | nothing to check: if it is on the machine, the program starts it as a program of its own |
 
-\`daemon/Dockerfile\` is a recipe: whoever builds the image takes restic from \`restic/restic:${restic}\`, and git from Alpine. Whoever passes such an image on passes these programs on, too, with the
+\`daemon/Dockerfile\` is a recipe: whoever builds the image takes restic from \`restic/restic:${restic}\`, rclone from \`rclone/rclone:${rclone}\`, and git from Alpine. Whoever passes such an image on passes these programs on, too, with the
 duties of their licences.
 
 ## In the browser

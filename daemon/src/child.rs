@@ -13,7 +13,7 @@ use std::{
 };
 
 /// A line of output. restic writes a path of 4096 bytes with up to six signs for each.
-const LONGEST_LINE: usize = 256 * 1024;
+pub const LONGEST_LINE: usize = 256 * 1024;
 /// Lines that wait to be read.
 const WAITING: usize = 32;
 
@@ -93,7 +93,8 @@ pub fn run_with(command: &mut Command, job: Option<&Job>, longest: Option<Durati
             Ok(Line::TooLong) => return Err(problem("too_many", "There is more in this list than the machine allows.")),
             Ok(line) => {
                 each(Some(&line))?;
-                if let Line::Complaint(text) = line {
+                // What restic passes on from rclone would push its own last words out.
+                if let Line::Complaint(text) = line && !text.starts_with("rclone: ") {
                     if complaints.len() == 20 {
                         complaints.pop_front();
                     }

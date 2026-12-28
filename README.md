@@ -19,7 +19,7 @@ each of these things. What people see comes from other extensions that use it.
 | Parts of files | the end of a large log at once, and archives too large to be loaded |
 | Uploads in pieces | a large upload goes on after a break and becomes one file |
 | Fetch files | from SFTP, FTP (with TLS), an archive or git; goes on after a break |
-| Backups | with [restic](https://restic.net): encrypted, only what changed, in a folder of the node, S3 or SFTP; whole or single files back |
+| Backups | with [restic](https://restic.net): encrypted, only what changed, in a folder of the node, S3, SFTP, Google Drive or OneDrive (these two not tried with real accounts yet); whole or single files back |
 | Names with certificates | `map.example.com` in front of a port, with [Caddy](https://caddyserver.com) |
 | Answer while off | the server list of Minecraft (Java) shows your text while a server is off |
 | Look for harmful files | a few simple rules, and ClamAV if you have it; reports only |
@@ -86,12 +86,12 @@ This program can open everybody's files, so:
 - It is not root. It runs as the user the servers belong to, without any special rights, and the kernel keeps it to the folder of the servers and two of its own.
 - It never follows links, so a server cannot lead it out of its folder.
 - Names lead only to ports of servers, never to a database of the machine.
-- git and restic run in a box that sees one server only. Addresses a person types may not lead into your own network.
+- git, restic and rclone run in a box that sees one server only. Addresses a person types may not lead into your own network.
 - The panel knows the program by its key. The browser never talks to it.
 
 ## What leaves your panel
 
-Nothing of yours. The machine fetches restic and Caddy from github.com if you tick them, and compares them with fixed sums. When somebody uses it, the node connects to the
+Nothing of yours. The machine fetches restic with rclone, and Caddy, from github.com if you tick them, and compares them with fixed sums. When somebody uses it, the node connects to the
 address that person typed. With names, Caddy asks Let's Encrypt for certificates, and the names become public there, as with every certificate.
 If another extension wants fresh words for a server that is off, the node asks your own panel, and tells it the name and address of whoever tries to join.
 
@@ -127,7 +127,7 @@ The work of others inside the program, with its licences, is in [THIRD-PARTY.md]
 This is part of [Byteprint](https://github.com/byteprinthq), a volunteer project by [Zrzur](https://zrzur.com), the open-source group chat for friends and communities.
 Questions and wishes: the issues here, or the [Zrzur server](https://zrzur.cc/zrzur).
 
-restic (BSD-2-Clause) and Caddy (Apache-2.0) are programs of their own and are fetched from their makers.
+restic (BSD-2-Clause), rclone (MIT) and Caddy (Apache-2.0) are programs of their own and are fetched from their makers.
 
 ## Licence
 
