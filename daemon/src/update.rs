@@ -161,7 +161,7 @@ mod tests {
         let look = |list: &str| offered(list, "1.2.0", "byteprint-node-x86_64").map_err(|problem| problem.code);
         assert_eq!(look(&list("# byteprint-node 1.10.0")), Ok(("1.10.0".into(), "a".repeat(64))));
         assert_eq!(look(&list("# byteprint-node 1.2.0")).unwrap().0, "1.2.0");
-        for first in ["# byteprint-node 1.1.9", "# byp 2.0.0", "# byteprint-node", "# byteprint-nodes 2.0.0", "# byteprint-node 2", "2.0.0", ""] {
+        for first in ["# byteprint-node 1.1.9", "# blx 2.0.0", "# byteprint-node", "# byteprint-nodes 2.0.0", "# byteprint-node 2", "2.0.0", ""] {
             assert_eq!(look(&list(first)), Err("not_signed"), "{first}");
         }
         assert!(offered(&list("# byteprint-node 1.2.0"), "1.2.0", "byteprint-node-aarch64").is_err());

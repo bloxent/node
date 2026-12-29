@@ -1,4 +1,4 @@
-//! Byteprint Node: runs beside Wings and does what its API cannot. See docs/ of the extension Node.
+//! Bloxent Node: runs beside Wings and does what its API cannot. See docs/ of the extension Node.
 use crate::problem::{Result, problem};
 use std::{
     path::Path,

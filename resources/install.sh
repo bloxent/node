@@ -228,7 +228,7 @@ main() {
 
   cat > "$units/byteprint-node.service" <<UNIT
 [Unit]
-Description=Byteprint Node, beside Wings
+Description=Bloxent Node, beside Wings
 Documentation=$panel
 After=network-online.target
 Wants=network-online.target
@@ -294,7 +294,7 @@ UNIT
     printf '{"admin":{"listen":"unix//run/byteprint-proxy/admin.sock|0660"}}\n' > /etc/byteprint-node/caddy.json
     cat > "$units/byteprint-proxy.service" <<UNIT
 [Unit]
-Description=Caddy for Byteprint Node
+Description=Caddy for Bloxent Node
 After=network-online.target
 Wants=network-online.target
 

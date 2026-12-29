@@ -446,5 +446,5 @@ While a scan runs, `now` is `?` for files the egg hides.
 
 ## Your tests
 
-Without a node: put your own values into `Node\Trouble` and test what you show. With one: `whyNot()` is `null` on the panel
-`byteprint-live1`.
+Without a node: put your own values into `Node\Trouble` and test what you show. With one: `whyNot()` is `null` on a panel
+where the program runs.

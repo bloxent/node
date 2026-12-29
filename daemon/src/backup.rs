@@ -1766,7 +1766,7 @@ mod tests {
         let sign_in = json!({ "client": "c", "secret": "s", "access": "a", "refresh": "r", "until": "2026-12-26T12:00:00Z" });
         let place = |store: Value| serde_json::from_value::<Place>(json!({ "store": store, "password": "long enough" })).map_err(|e| e.to_string()).and_then(|place| place.check().map_err(|e| e.code.to_owned()));
         let drive = |folder: &str| place(json!({ "kind": "drive", "sign_in": sign_in, "folder": folder }));
-        assert_eq!(drive("Byteprint backups/node-1"), Ok(()));
+        assert_eq!(drive("Bloxent backups/node-1"), Ok(()));
         assert_eq!(drive("نسخ/node-1"), Ok(()));
         for folder in ["", "/x", "x/", "a//b", "../x", "a/../b", "a:b", "a\\b", " a", "a\nb"] {
             assert_eq!(drive(folder), Err("path".to_owned()), "{folder:?}");

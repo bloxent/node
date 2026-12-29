@@ -3,7 +3,7 @@
 A small program that runs beside Wings and does what Wings cannot: search through all files of a server, show what takes the space, bring files over from
 another host, make encrypted backups, put names with certificates in front of ports, and look for harmful files. Other extensions use it. Wings stays as it is.
 
-Made by [Zrzur](https://zrzur.com), part of [Byteprint](https://github.com/byteprinthq): extensions and a new look for Pterodactyl v2.
+Made by [Zrzur](https://zrzur.com), part of [Bloxent](https://github.com/bloxent): extensions and a new look for Pterodactyl v2.
 
 ![The page Node with a connected machine and a switch for each thing it can do](art/page.webp)
 
@@ -48,15 +48,15 @@ The question names the extensions that then stop on this node, and shows the com
 
 You need Pterodactyl v2.
 
-**In the panel.** Download the `.pteroext` file of the [newest release](https://github.com/byteprinthq/node/releases/latest). In the admin area open **Extensions**, press **Install**,
+**In the panel.** Download the `.pteroext` file of the [newest release](https://github.com/bloxent/node/releases/latest). In the admin area open **Extensions**, press **Install**,
 choose the file and tick **Enable after install**. For an update do the same with the newer file; the panel asks before it replaces the old one.
 
-**With one press.** Our free page [Byteprint](https://github.com/byteprinthq/byteprint#install) in the admin area lists all our extensions, installs and updates them, and goes back when
+**With one press.** Our page [Bloxent](https://github.com/bloxent/bloxent#install) in the admin area lists all our extensions, installs and updates them, and goes back when
 you do not like a version. You bring it into the panel once.
 
-**With one line.** [byp](https://github.com/byteprinthq/byteprint) is our free tool for the machine the panel runs on. It installs, updates and takes back:
+**With one line.** [blx](https://github.com/bloxent/bloxent) is our tool for the machine the panel runs on. It installs, updates and takes back:
 
-    byp install https://github.com/byteprinthq/node
+    blx install https://github.com/bloxent/node
 
 Then open **Admin, Node**, press **Connect** and run the command it shows on the machine where Wings runs. It works once, for 15 minutes. Type the address
 your panel comes from, too, if it is always the same: then nobody else can even connect. The panel has to reach
@@ -66,7 +66,7 @@ The machine needs Linux with systemd on x86_64 or arm64. Backups and git need Li
 [docs/machine.md](docs/machine.md).
 
 Seven languages: English, Arabic, German, French, Spanish, Russian, Chinese. The panel takes the word in its menu from the package, so that one stays
-English unless the extension [Languages](https://github.com/byteprinthq/languages) is installed.
+English unless the extension [Languages](https://github.com/bloxent/languages) is installed.
 
 ## Settings
 
@@ -110,7 +110,7 @@ If another extension wants fresh words for a server that is off, the node asks y
 Run the installer on each machine with `--remove`, then remove the extension:
 
     curl -fsSL https://your-panel/extensions/node/install.sh | sudo sh -s -- --remove
-    byp remove node
+    blx remove node
 
 Servers, files and backups stay. Everything else goes, also keys and certificates, and the command says so.
 
@@ -118,13 +118,13 @@ Servers, files and backups stay. Everything else goes, also keys and certificate
 
     daemon/build.sh     # the program, for both kinds of machine, in Docker
     daemon/dev.sh cargo test
-    byp dev
+    blx dev
 
 The work of others inside the program, with its licences, is in [THIRD-PARTY.md](THIRD-PARTY.md) and in `byteprint-node licences`.
 
 ## Made by Zrzur
 
-This is part of [Byteprint](https://github.com/byteprinthq), a volunteer project by [Zrzur](https://zrzur.com), the open-source group chat for friends and communities.
+This is part of [Bloxent](https://github.com/bloxent), a volunteer project by [Zrzur](https://zrzur.com), the open-source group chat for friends and communities.
 Questions and wishes: the issues here, or the [Zrzur server](https://zrzur.cc/zrzur).
 
 restic (BSD-2-Clause), rclone (MIT) and Caddy (Apache-2.0) are programs of their own and are fetched from their makers.
@@ -140,3 +140,5 @@ restic (BSD-2-Clause), rclone (MIT) and Caddy (Apache-2.0) are programs of their
 - Parts that came from others keep their own licence. They are named in the file.
 
 The source is open to read; it is not "open source" in the sense of the Open Source Initiative, because of the third point.
+
+The line "Bloxent by Zrzur" has to stay visible. Where it is removed or hidden, the extensions of Bloxent stop until it is back. The panel, its servers and its files are not touched, and nothing is sent to us. Other changes to the code are allowed as the license says.

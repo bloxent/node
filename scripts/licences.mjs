@@ -112,7 +112,7 @@ const box = (text) => `\`\`\`\`text\n${text}\n\`\`\`\``;
 
 writeFileSync('THIRD-PARTY.md', `# Work of others
 
-Byteprint Node is under the MIT licence (see LICENSE). This file names what it carries or uses from others. \`tests/licences.sh\` writes it; do not change it by hand.
+Bloxent Node is under the MIT licence (see LICENSE). This file names what it carries or uses from others. \`tests/licences.sh\` writes it; do not change it by hand.
 The program holds the same text: \`byteprint-node licences\`.
 
 ## Programs beside it

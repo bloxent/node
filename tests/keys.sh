@@ -3,7 +3,7 @@
 #   BENCH=byteprint-<own> tests/keys.sh     (after far.sh up; needs private_networks with the network of the bench)
 BENCH=${BENCH:?only on a bench of your own}; cd "$(dirname "$0")"; export MSYS_NO_PATHCONV=1; panel=$BENCH-panel-1; node=byteprint-node-${BENCH#byteprint-}; wrong=0
 folder=/var/lib/$BENCH/data/0e570e57-0000-4000-8000-0e570e570e57
-docker cp live.php $panel:/tmp/node-live.php >/dev/null; docker cp putty.php $panel:/tmp/node-putty.php >/dev/null
+mkdir -p quick; docker cp live.php $panel:/tmp/node-live.php >/dev/null; docker cp putty.php $panel:/tmp/node-putty.php >/dev/null
 live() { docker exec -e DISK=2000 $panel php /tmp/node-live.php own "$@" 2>&1; }
 see() { if [[ $3 == *"$2"* ]]; then echo "ok    $1"; else echo "WRONG $1: wanted $2 in: $3" | cut -c1-600; wrong=1; fi; }
 memory() { docker exec $node cat /sys/fs/cgroup/memory.$1 | awk '{ printf "%d MB", $1 / 1048576 }'; }

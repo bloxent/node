@@ -5,7 +5,7 @@ these to the machines, and the installer compares the sum. That finds a broken d
 
 ## A signature is prepared and switched off
 
-`resources/release-key.pub` is empty. As long as it is, nothing is signed and nothing is asked for. It works like the one of `byp`: ECDSA with P-256 and SHA-256, over the exact
+`resources/release-key.pub` is empty. As long as it is, nothing is signed and nothing is asked for. It works like the one of `blx`: ECDSA with P-256 and SHA-256, over the exact
 bytes of `SHA256SUMS`, as `SHA256SUMS.sig` beside it. With a key
 
 - `byteprint-node update` takes only a release signed with it, of this program, and not older than itself
@@ -15,7 +15,7 @@ Nobody is told about a newer release that the panel holds back. The page Node kn
 
 ## Switching it on, once
 
-On your own computer, not in a workflow and not on a server. It may be the key of `byp` or another one.
+On your own computer, not in a workflow and not on a server. It may be the key of `blx` or another one.
 
 1. Make the key, with a long password: `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out node-release.pem`
 2. Write the public half into the source: `openssl pkey -in node-release.pem -pubout -out resources/release-key.pub`, and the same without its first and last line, as one line, into

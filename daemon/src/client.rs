@@ -20,7 +20,7 @@ use tokio::{
 };
 use tokio_rustls::TlsConnector;
 
-pub const NAME: &str = concat!("Byteprint-Node/", env!("CARGO_PKG_VERSION"));
+pub const NAME: &str = concat!("Bloxent-Node/", env!("CARGO_PKG_VERSION"));
 
 /// Two crates bring cryptography; everything here uses ring.
 pub fn cryptography() -> Arc<CryptoProvider> {
